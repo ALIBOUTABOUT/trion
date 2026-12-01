@@ -30,6 +30,12 @@ export function addToCart(item: CartItem): Cart {
   return cart;
 }
 
+export function setSingleCartItem(item: CartItem): Cart {
+  const cart: Cart = { items: [item] };
+  saveCart(cart);
+  return cart;
+}
+
 export function updateCartItemQuantity(variantId: string, quantity: number): Cart {
   const cart = getCart();
   if (quantity <= 0) {

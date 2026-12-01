@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Minus,
   Plus,
-  ShoppingCart,
   Zap,
   Image as ImageIcon,
 } from 'lucide-react';
@@ -25,7 +24,7 @@ import type { Product, ProductVariant } from '../types';
 export function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { add } = useCartContext();
+  const { setDirectItem } = useCartContext();
 
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
@@ -33,7 +32,6 @@ export function ProductDetailPage() {
   const [selectedColor, setSelectedColor] = useState<string | null>(null);
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
-  const [addedFeedback, setAddedFeedback] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -146,27 +144,20 @@ export function ProductDetailPage() {
     setQuantity((q) => Math.max(1, Math.min(q, Math.max(1, variant.stock))));
   };
 
-  const handleAddToCart = () => {
+  const handleBuyNow = () => {
     if (!selectedVariant || !inStock) return;
-    const cartImage = galleryImages[0]?.image_url || getMainProductImage(product);
-    add({
+    const productImage = galleryImages[0]?.image_url || getMainProductImage(product);
+    setDirectItem({
       product_id: product.id,
       variant_id: selectedVariant.id,
       product_name: product.name,
-      product_image: cartImage,
+      product_image: productImage,
       color: selectedColor!,
       color_hex: selectedVariant.color_hex,
       size: selectedSize!,
       quantity,
       unit_price: finalPrice,
     });
-    setAddedFeedback(true);
-    setTimeout(() => setAddedFeedback(false), 2000);
-  };
-
-  const handleBuyNow = () => {
-    if (!selectedVariant || !inStock) return;
-    handleAddToCart();
     navigate('/checkout');
   };
 
@@ -367,24 +358,8 @@ export function ProductDetailPage() {
               </div>
             </div>
 
-            {/* Action Buttons */}
+            {/* Action Button (Direct Purchase) */}
             <div className="flex flex-col gap-3">
-              <Button
-                variant="secondary"
-                size="lg"
-                fullWidth
-                onClick={handleAddToCart}
-                disabled={!selectedColor || !selectedSize || !inStock}
-              >
-                {addedFeedback ? (
-                  <span className="font-arabic">✓ تمت الإضافة</span>
-                ) : (
-                  <>
-                    <ShoppingCart size={18} />
-                    <span className="font-arabic">أضف إلى السلة</span>
-                  </>
-                )}
-              </Button>
               <Button
                 variant="primary"
                 size="lg"

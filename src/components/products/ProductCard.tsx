@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingCart, Image as ImageIcon } from 'lucide-react';
+import { Zap, Image as ImageIcon } from 'lucide-react';
 import type { Product } from '../../types';
 import { formatPrice } from '../../lib/validation';
 import { getMainProductImage } from '../../lib/product-images';
@@ -72,8 +72,8 @@ export function ProductCard({ product }: ProductCardProps) {
               to={`/products/${product.id}`}
               className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors"
             >
-              <ShoppingCart size={14} />
-              <span className="font-arabic">اختر</span>
+              <Zap size={14} />
+              <span className="font-arabic">اشتر الآن</span>
             </Link>
           )}
         </div>

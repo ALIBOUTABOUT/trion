@@ -2,7 +2,6 @@ import React from 'react';
 import { Outlet } from 'react-router-dom';
 import { Header } from './Header';
 import { Footer } from './Footer';
-import { CartDrawer } from '../cart/CartDrawer';
 
 export function CustomerLayout() {
   return (
@@ -12,7 +11,6 @@ export function CustomerLayout() {
         <Outlet />
       </main>
       <Footer />
-      <CartDrawer />
     </div>
   );
 }

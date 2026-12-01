@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useCallback } from 'react';
 import {
   getCart,
   addToCart as addItem,
+  setSingleCartItem,
   updateCartItemQuantity,
   removeFromCart,
   clearCart,
@@ -13,6 +14,7 @@ import type { Cart, CartItem } from '../types';
 interface CartContextType {
   cart: Cart;
   add: (item: CartItem) => void;
+  setDirectItem: (item: CartItem) => void;
   updateQty: (variantId: string, qty: number) => void;
   remove: (variantId: string) => void;
   clear: () => void;
@@ -33,6 +35,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setCart(addItem(item));
   }, []);
 
+  const setDirectItem = useCallback((item: CartItem) => {
+    setCart(setSingleCartItem(item));
+  }, []);
+
   const updateQty = useCallback((variantId: string, qty: number) => {
     setCart(updateCartItemQuantity(variantId, qty));
   }, []);
@@ -51,6 +57,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       value={{
         cart,
         add,
+        setDirectItem,
         updateQty,
         remove,
         clear,

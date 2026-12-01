@@ -145,15 +145,15 @@ export function CheckoutPage() {
     );
   }
 
-  // Empty cart view
+  // Empty order view
   if (cart.items.length === 0) {
     return (
       <div className="pt-32 pb-24 min-h-screen flex items-center justify-center px-4" dir="rtl">
         <div className="text-center max-w-md">
           <ShoppingBag size={56} className="text-gray-700 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-white font-arabic mb-2">سلة التسوق فارغة</h2>
+          <h2 className="text-2xl font-bold text-white font-arabic mb-2">لم يتم اختيار أي منتج بعد</h2>
           <p className="text-gray-400 text-sm font-arabic mb-6">
-            لم تقم بإضافة أي منتج إلى السلة بعد. تصفح منتجاتنا واختر ما يناسبك!
+            اختر المنتج واللون والمقاس واضغط على &quot;اشتر الآن&quot; لإتمام طلبك مباشرة!
           </p>
           <Link to="/products">
             <Button variant="primary" size="lg">
@@ -295,7 +295,9 @@ export function CheckoutPage() {
               <div className="bg-[#1A1A1A] border border-[#262626] p-6 sticky top-24">
                 <div className="flex items-center justify-between pb-4 border-b border-[#262626] mb-5">
                   <h2 className="text-lg font-bold text-white font-arabic">ملخص الطلب</h2>
-                  <span className="text-xs text-gray-400 font-arabic">{cart.items.length} منتجات</span>
+                  <span className="text-xs text-gray-400 font-arabic">
+                    {cart.items.reduce((sum, item) => sum + item.quantity, 0)} قطعة
+                  </span>
                 </div>
 
                 {/* Items list */}

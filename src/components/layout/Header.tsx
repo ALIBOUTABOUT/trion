@@ -1,10 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ShoppingCart, Menu, X } from 'lucide-react';
-import { useCartContext } from '../../context/CartContext';
+import { Menu, X } from 'lucide-react';
 
 export function Header() {
-  const { count, openCart } = useCartContext();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
@@ -50,24 +48,10 @@ export function Header() {
             ))}
           </nav>
 
-          {/* Actions */}
-          <div className="flex items-center gap-3">
+          {/* Actions (Mobile menu toggle) */}
+          <div className="flex items-center md:hidden">
             <button
-              onClick={openCart}
-              className="relative p-2 text-gray-400 hover:text-white transition-colors"
-              aria-label="سلة التسوق"
-            >
-              <ShoppingCart size={22} />
-              {count > 0 && (
-                <span className="absolute -top-1 -left-1 h-5 w-5 rounded-full bg-white text-black text-xs flex items-center justify-center font-bold">
-                  {count > 9 ? '9+' : count}
-                </span>
-              )}
-            </button>
-
-            {/* Mobile menu toggle */}
-            <button
-              className="md:hidden p-2 text-gray-400 hover:text-white transition-colors"
+              className="p-2 text-gray-400 hover:text-white transition-colors"
               onClick={() => setMenuOpen(!menuOpen)}
               aria-label="القائمة"
             >

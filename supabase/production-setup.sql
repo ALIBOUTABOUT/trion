@@ -32,7 +32,7 @@ BEGIN
     WHERE id = auth.uid() AND role = 'admin'
   );
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
 -- Policy: Public can read store settings (delivery fees, store phone, etc.)
 DO $$ BEGIN
@@ -97,7 +97,7 @@ BEGIN
   NEW.updated_at = NOW();
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
 DROP TRIGGER IF EXISTS trigger_order_cancellation ON public.orders;
 CREATE TRIGGER trigger_order_cancellation
@@ -127,7 +127,7 @@ BEGIN
     RAISE EXCEPTION 'الكمية المطلوبة غير متوفرة في المخزن للمتغير: %', p_variant_id;
   END IF;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
 GRANT EXECUTE ON FUNCTION public.deduct_variant_stock(UUID, INTEGER) TO anon, authenticated;
 
@@ -287,8 +287,8 @@ BEGIN
   -- F. Generate Unique Identifiers
   v_customer_id  := gen_random_uuid();
   v_order_id     := gen_random_uuid();
-  -- Format: TWO-YYMMDD-HEX (e.g. TWO-261123-A4F1B9)
-  v_order_number := 'TWO-' || to_char(NOW(), 'YYMMDD') || '-' || upper(substr(encode(gen_random_bytes(3), 'hex'), 1, 6));
+  -- Format: TWO-YYMMDD-HEX (e.g. TWO-261123-A4F1B9) using standard PostgreSQL functions
+  v_order_number := 'TWO-' || to_char(NOW(), 'YYMMDD') || '-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
 
   -- G. Insert Customer Record
   INSERT INTO public.customers (
@@ -371,7 +371,7 @@ BEGIN
     'total', v_total
   );
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
 -- Grant execution permission to anonymous and authenticated users
 GRANT EXECUTE ON FUNCTION public.submit_order_atomic(JSONB, JSONB) TO anon, authenticated;

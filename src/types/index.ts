@@ -17,6 +17,18 @@ export interface Profile {
   created_at: string;
 }
 
+export interface ProductImage {
+  id: string;
+  product_id: string;
+  image_url: string;
+  storage_path?: string | null;
+  color?: string | null;
+  sort_order: number;
+  is_main: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -27,6 +39,7 @@ export interface Product {
   created_at: string;
   updated_at: string;
   variants?: ProductVariant[];
+  product_images?: ProductImage[];
 }
 
 export interface ProductVariant {

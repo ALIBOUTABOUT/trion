@@ -9,6 +9,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { getAllProductsAdmin, upsertVariant, deleteVariant } from '../../lib/services';
+import { getMainProductImage } from '../../lib/product-images';
 import { SIZES } from '../../lib/constants';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -150,15 +151,16 @@ export function AdminInventoryPage() {
           {products.map((product) => {
             const variants = product.variants || [];
             const totalStock = variants.reduce((s, v) => s + v.stock, 0);
+            const mainImageUrl = getMainProductImage(product);
 
             return (
               <div key={product.id} className="bg-[#1A1A1A] border border-[#262626]">
                 {/* Product Section Header */}
                 <div className="p-4 sm:p-5 bg-[#141414] border-b border-[#262626] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    {product.images?.[0] && (
+                    {mainImageUrl && (
                       <img
-                        src={product.images[0]}
+                        src={mainImageUrl}
                         alt={product.name}
                         className="w-12 h-14 object-cover border border-[#262626]"
                       />

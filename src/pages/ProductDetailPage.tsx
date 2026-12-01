@@ -1,7 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Minus, Plus, ShoppingCart, Zap } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Plus,
+  ShoppingCart,
+  Zap,
+  Image as ImageIcon,
+} from 'lucide-react';
 import { getProductById } from '../lib/services';
+import {
+  getMainProductImage,
+  getProductGalleryForColor,
+  normalizeColorKey,
+  normalizeProductImages,
+} from '../lib/product-images';
 import { useCartContext } from '../context/CartContext';
 import { formatPrice } from '../lib/validation';
 import { Button } from '../components/ui/Button';
@@ -11,7 +25,7 @@ import type { Product, ProductVariant } from '../types';
 export function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { add, openCart } = useCartContext();
+  const { add } = useCartContext();
 
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
@@ -20,27 +34,74 @@ export function ProductDetailPage() {
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!id) return;
+    setLoading(true);
+    setSelectedColor(null);
+    setSelectedSize(null);
+    setImageIndex(0);
+    setQuantity(1);
+    setBrokenImages({});
+
     getProductById(id)
       .then((p) => {
         setProduct(p);
-        if (p?.variants && p.variants.length > 0) {
-          const firstAvail = p.variants.find((v) => v.stock > 0);
-          if (firstAvail) {
-            setSelectedColor(firstAvail.color);
+        if (!p) return;
+
+        const variants = p.variants || [];
+        let initialColor: string | null = null;
+
+        if (variants.length > 0) {
+          const allImgs = normalizeProductImages(p);
+          const mainImg = allImgs.find((img) => img.is_main);
+
+          // Prefer main image's color if that color is configured & in stock
+          if (mainImg?.color) {
+            const matchingInStock = variants.find(
+              (v) =>
+                normalizeColorKey(v.color) === normalizeColorKey(mainImg.color) &&
+                v.stock > 0
+            );
+            if (matchingInStock) {
+              initialColor = matchingInStock.color;
+            }
           }
+
+          if (!initialColor) {
+            const firstAvail = variants.find((v) => v.stock > 0);
+            initialColor = firstAvail ? firstAvail.color : variants[0].color;
+          }
+
+          setSelectedColor(initialColor);
+
+          // Ensure initial displayed image matches the main product image if present in initial gallery
+          if (mainImg) {
+            const { images: initialGallery } = getProductGalleryForColor(p, initialColor);
+            const mainIdx = initialGallery.findIndex((img) => img.id === mainImg.id);
+            setImageIndex(mainIdx >= 0 ? mainIdx : 0);
+          }
+        } else {
+          const allImgs = normalizeProductImages(p);
+          const mainIdx = allImgs.findIndex((img) => img.is_main);
+          setImageIndex(mainIdx >= 0 ? mainIdx : 0);
         }
       })
       .catch(() => navigate('/products'))
       .finally(() => setLoading(false));
   }, [id, navigate]);
 
-  if (loading) return <div className="pt-24 min-h-screen"><LoadingSpinner text="جاري التحميل..." /></div>;
+  if (loading) {
+    return (
+      <div className="pt-24 min-h-screen">
+        <LoadingSpinner text="جاري التحميل..." />
+      </div>
+    );
+  }
   if (!product) return null;
 
-  // Unique colors
+  // Unique colors from variants
   const colors = product.variants
     ? [...new Map(product.variants.map((v) => [v.color, v])).values()]
     : [];
@@ -57,16 +118,42 @@ export function ProductDetailPage() {
 
   const inStock = selectedVariant ? selectedVariant.stock > 0 : false;
   const maxQty = selectedVariant?.stock ?? 1;
-
   const finalPrice = product.base_price + (selectedVariant?.price_adjustment ?? 0);
+
+  // Synchronized color-specific or fallback gallery in saved display order
+  const {
+    images: galleryImages,
+    isFallback: isUsingFallbackGallery,
+  } = getProductGalleryForColor(product, selectedColor);
+
+  const safeImageIndex =
+    galleryImages.length > 0 ? Math.min(imageIndex, galleryImages.length - 1) : 0;
+  const currentImage = galleryImages[safeImageIndex];
+  const isCurrentBroken = currentImage ? Boolean(brokenImages[currentImage.image_url]) : true;
+
+  const handleSelectColor = (color: string) => {
+    const nextGallery = getProductGalleryForColor(product, color);
+    setSelectedColor(color);
+    setSelectedSize(null);
+    setQuantity(1);
+    if (nextGallery.usingColorSpecific || !isUsingFallbackGallery) {
+      setImageIndex(0);
+    }
+  };
+
+  const handleSelectSize = (variant: ProductVariant) => {
+    setSelectedSize(variant.size);
+    setQuantity((q) => Math.max(1, Math.min(q, Math.max(1, variant.stock))));
+  };
 
   const handleAddToCart = () => {
     if (!selectedVariant || !inStock) return;
+    const cartImage = galleryImages[0]?.image_url || getMainProductImage(product);
     add({
       product_id: product.id,
       variant_id: selectedVariant.id,
       product_name: product.name,
-      product_image: product.images[0],
+      product_image: cartImage,
       color: selectedColor!,
       color_hex: selectedVariant.color_hex,
       size: selectedSize!,
@@ -88,7 +175,10 @@ export function ProductDetailPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {/* Breadcrumb */}
         <nav className="py-6 flex items-center gap-2 text-sm text-gray-500">
-          <button onClick={() => navigate('/products')} className="hover:text-white transition-colors font-arabic">
+          <button
+            onClick={() => navigate('/products')}
+            className="hover:text-white transition-colors font-arabic"
+          >
             المنتجات
           </button>
           <ChevronLeft size={14} />
@@ -99,22 +189,50 @@ export function ProductDetailPage() {
           {/* Image Gallery */}
           <div>
             <div className="relative aspect-[4/5] overflow-hidden bg-[#1A1A1A]">
-              <img
-                src={product.images[imageIndex]}
-                alt={product.name}
-                className="w-full h-full object-cover transition-opacity duration-300"
-              />
-              {product.images.length > 1 && (
+              {currentImage && !isCurrentBroken ? (
+                <img
+                  key={currentImage.image_url}
+                  src={currentImage.image_url}
+                  alt={selectedColor ? `${product.name} - ${selectedColor}` : product.name}
+                  onError={() =>
+                    setBrokenImages((prev) => ({ ...prev, [currentImage.image_url]: true }))
+                  }
+                  className="w-full h-full object-cover transition-opacity duration-300"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center text-gray-600">
+                  <ImageIcon size={48} />
+                  <p className="text-xs font-arabic text-gray-500 mt-3">
+                    الصورة غير متوفرة حالياً
+                  </p>
+                </div>
+              )}
+
+              {selectedColor && isUsingFallbackGallery && galleryImages.length > 0 && (
+                <span className="absolute top-3 right-3 bg-black/75 border border-[#333] text-gray-300 text-[11px] px-2.5 py-1 font-arabic">
+                  صورة عامة للمنتج
+                </span>
+              )}
+
+              {galleryImages.length > 1 && (
                 <>
                   <button
-                    onClick={() => setImageIndex((i) => (i > 0 ? i - 1 : product.images.length - 1))}
+                    type="button"
+                    onClick={() =>
+                      setImageIndex((i) => (i > 0 ? i - 1 : galleryImages.length - 1))
+                    }
                     className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-black/60 flex items-center justify-center text-white hover:bg-black transition-colors"
+                    aria-label="الصورة السابقة"
                   >
                     <ChevronRight size={18} />
                   </button>
                   <button
-                    onClick={() => setImageIndex((i) => (i < product.images.length - 1 ? i + 1 : 0))}
+                    type="button"
+                    onClick={() =>
+                      setImageIndex((i) => (i < galleryImages.length - 1 ? i + 1 : 0))
+                    }
                     className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-black/60 flex items-center justify-center text-white hover:bg-black transition-colors"
+                    aria-label="الصورة التالية"
                   >
                     <ChevronLeft size={18} />
                   </button>
@@ -123,17 +241,31 @@ export function ProductDetailPage() {
             </div>
 
             {/* Thumbnails */}
-            {product.images.length > 1 && (
-              <div className="flex gap-2 mt-3">
-                {product.images.map((img, i) => (
+            {galleryImages.length > 1 && (
+              <div className="flex flex-wrap gap-2 mt-3">
+                {galleryImages.map((img, i) => (
                   <button
-                    key={i}
+                    key={img.id || i}
+                    type="button"
                     onClick={() => setImageIndex(i)}
-                    className={`w-16 h-16 overflow-hidden border-2 transition-colors ${
-                      i === imageIndex ? 'border-white' : 'border-transparent'
+                    className={`w-16 h-20 overflow-hidden border-2 transition-colors bg-[#1A1A1A] ${
+                      i === safeImageIndex ? 'border-white' : 'border-transparent hover:border-[#444]'
                     }`}
                   >
-                    <img src={img} alt="" className="w-full h-full object-cover" />
+                    {!brokenImages[img.image_url] ? (
+                      <img
+                        src={img.image_url}
+                        alt=""
+                        onError={() =>
+                          setBrokenImages((prev) => ({ ...prev, [img.image_url]: true }))
+                        }
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-gray-600">
+                        <ImageIcon size={16} />
+                      </div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -154,7 +286,7 @@ export function ProductDetailPage() {
                 <p className="text-sm font-medium text-gray-300 font-arabic mb-3">
                   اللون: <span className="text-white">{selectedColor ?? 'اختر لوناً'}</span>
                 </p>
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-3">
                   {colors.map((v) => {
                     const hasStockForColor = product.variants?.some(
                       (pv) => pv.color === v.color && pv.stock > 0
@@ -162,12 +294,10 @@ export function ProductDetailPage() {
                     return (
                       <button
                         key={v.color}
+                        type="button"
                         title={v.color}
                         disabled={!hasStockForColor}
-                        onClick={() => {
-                          setSelectedColor(v.color);
-                          setSelectedSize(null);
-                        }}
+                        onClick={() => handleSelectColor(v.color)}
                         className={`w-9 h-9 rounded-full border-2 transition-all ${
                           selectedColor === v.color ? 'border-white scale-110' : 'border-[#404040]'
                         } ${!hasStockForColor ? 'opacity-30 cursor-not-allowed' : 'hover:border-gray-400'}`}
@@ -189,8 +319,9 @@ export function ProductDetailPage() {
                   {availableSizes.map((v) => (
                     <button
                       key={v.size}
+                      type="button"
                       disabled={v.stock === 0}
-                      onClick={() => setSelectedSize(v.size)}
+                      onClick={() => handleSelectSize(v)}
                       className={`min-w-[52px] h-11 px-3 border text-sm font-medium transition-all ${
                         selectedSize === v.size
                           ? 'border-white bg-white text-black'
@@ -212,6 +343,7 @@ export function ProductDetailPage() {
               <div className="flex items-center gap-4">
                 <div className="flex items-center border border-[#404040]">
                   <button
+                    type="button"
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                     className="w-10 h-10 flex items-center justify-center text-gray-400 hover:text-white transition-colors"
                   >
@@ -219,6 +351,7 @@ export function ProductDetailPage() {
                   </button>
                   <span className="w-10 text-center text-white font-medium">{quantity}</span>
                   <button
+                    type="button"
                     onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))}
                     disabled={!selectedVariant || quantity >= maxQty}
                     className="w-10 h-10 flex items-center justify-center text-gray-400 hover:text-white transition-colors disabled:opacity-30"

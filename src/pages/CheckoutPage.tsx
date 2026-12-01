@@ -302,11 +302,17 @@ export function CheckoutPage() {
                 <div className="space-y-4 max-h-72 overflow-y-auto pr-1 mb-6">
                   {cart.items.map((item) => (
                     <div key={item.variant_id} className="flex gap-3 bg-[#111111] p-3 border border-[#262626]">
-                      <img
-                        src={item.product_image}
-                        alt={item.product_name}
-                        className="w-16 h-16 object-cover flex-shrink-0"
-                      />
+                      {item.product_image ? (
+                        <img
+                          src={item.product_image}
+                          alt={item.product_name}
+                          className="w-16 h-16 object-cover flex-shrink-0"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 bg-[#1A1A1A] border border-[#262626] flex items-center justify-center text-gray-600 flex-shrink-0">
+                          <ShoppingBag size={18} />
+                        </div>
+                      )}
                       <div className="flex-1 min-w-0">
                         <p className="text-white text-sm font-semibold font-arabic truncate">{item.product_name}</p>
                         <div className="flex items-center gap-2 mt-1 text-xs text-gray-400 font-arabic">

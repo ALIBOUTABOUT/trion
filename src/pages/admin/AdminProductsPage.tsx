@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Pencil,
@@ -8,30 +8,75 @@ import {
   Image as ImageIcon,
   RefreshCw,
   AlertCircle,
+  Palette,
   X,
 } from 'lucide-react';
 import {
   getAllProductsAdmin,
   upsertProduct,
   deleteProduct,
-  uploadProductImage,
+  uploadProductImageWithMeta,
+  saveProductImages,
+  safelyDeleteUnreferencedStorageObjects,
+  upsertVariant,
 } from '../../lib/services';
+import {
+  buildDraftImagesFromProduct,
+  getConfiguredProductColors,
+  getMainProductImage,
+  normalizeColorKey,
+  reorderDraftImages,
+  setMainDraftImage,
+  syncDraftOrdering,
+  type ProductImageDraft,
+} from '../../lib/product-images';
+import { SIZES } from '../../lib/constants';
 import { formatPrice } from '../../lib/validation';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { EmptyState } from '../../components/ui/EmptyState';
-import type { Product } from '../../types';
+import { ProductImageManager } from '../../components/admin/ProductImageManager';
+import type { Product, ProductVariant } from '../../types';
+
+interface StagedVariant {
+  tempId: string;
+  color: string;
+  color_hex: string;
+  size: string;
+  stock: number;
+}
 
 export function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
+
+  // Image Manager Draft State
+  const [draftImages, setDraftImages] = useState<ProductImageDraft[]>([]);
+  const [explicitMainKey, setExplicitMainKey] = useState<string | null>(null);
+  const [pendingDeletedImages, setPendingDeletedImages] = useState<
+    Array<{ image_url: string; storage_path?: string | null }>
+  >([]);
+  const [sessionUploadedImages, setSessionUploadedImages] = useState<
+    Array<{ image_url: string; storage_path: string }>
+  >([]);
+
+  // Color / Variant Quick Setup inside Product Modal
+  const [stagedVariants, setStagedVariants] = useState<StagedVariant[]>([]);
+  const [showAddColorForm, setShowAddColorForm] = useState(false);
+  const [quickColorName, setQuickColorName] = useState('');
+  const [quickColorHex, setQuickColorHex] = useState('#0A0A0A');
+  const [quickSizes, setQuickSizes] = useState<string[]>(['S', 'M', 'L', 'XL']);
+  const [quickStock, setQuickStock] = useState<number>(10);
+
+  // Async states
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [newImageUrl, setNewImageUrl] = useState('');
+  const [uploadStatusText, setUploadStatusText] = useState('');
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const loadProducts = () => {
@@ -46,28 +91,122 @@ export function AdminProductsPage() {
     loadProducts();
   }, []);
 
+  const resetModalState = () => {
+    setDraftImages([]);
+    setExplicitMainKey(null);
+    setPendingDeletedImages([]);
+    setSessionUploadedImages([]);
+    setStagedVariants([]);
+    setQuickColorName('');
+    setQuickColorHex('#0A0A0A');
+    setQuickSizes(['S', 'M', 'L', 'XL']);
+    setQuickStock(10);
+    setUploadError(null);
+    setUploadStatusText('');
+    setActionError(null);
+  };
+
   const handleOpenAdd = () => {
+    resetModalState();
     setEditingProduct({
       name: '',
       description: '',
       base_price: 2500,
       images: [],
+      variants: [],
       is_available: true,
     });
-    setNewImageUrl('');
-    setActionError(null);
+    setShowAddColorForm(true);
     setModalOpen(true);
   };
 
   const handleOpenEdit = (p: Product) => {
+    resetModalState();
     setEditingProduct({ ...p });
-    setNewImageUrl('');
-    setActionError(null);
+    const { drafts, explicitMainKey: initMainKey } = buildDraftImagesFromProduct(p);
+    setDraftImages(drafts);
+    setExplicitMainKey(initMainKey);
+    setShowAddColorForm((p.variants || []).length === 0);
     setModalOpen(true);
   };
 
+  const handleCloseModal = () => {
+    if (saving || uploadingImage) return;
+    if (sessionUploadedImages.length > 0) {
+      // Clean up temporary uploads from this session that were never saved
+      void safelyDeleteUnreferencedStorageObjects(sessionUploadedImages);
+    }
+    setModalOpen(false);
+  };
+
+  // Combine persisted variants + staged variants for color selection
+  const combinedVariantsForColor = useMemo(() => {
+    const existing = editingProduct?.variants || [];
+    const stagedAsVariants = stagedVariants.map((sv) => ({
+      color: sv.color,
+      color_hex: sv.color_hex,
+    }));
+    return [...existing, ...stagedAsVariants] as ProductVariant[];
+  }, [editingProduct?.variants, stagedVariants]);
+
+  const configuredColors = useMemo(
+    () => getConfiguredProductColors({ variants: combinedVariantsForColor }),
+    [combinedVariantsForColor]
+  );
+
+  const handleToggleQuickSize = (sz: string) => {
+    setQuickSizes((prev) =>
+      prev.includes(sz) ? prev.filter((s) => s !== sz) : [...prev, sz]
+    );
+  };
+
+  const handleAddQuickColor = () => {
+    const trimmed = quickColorName.trim();
+    if (!trimmed) {
+      setActionError('يرجى إدخال اسم اللون قبل الإضافة');
+      return;
+    }
+    if (quickSizes.length === 0) {
+      setActionError('يرجى اختيار مقاس واحد على الأقل للون الجديد');
+      return;
+    }
+
+    const exists = configuredColors.some(
+      (c) => normalizeColorKey(c.color) === normalizeColorKey(trimmed)
+    );
+    if (exists) {
+      setActionError(`اللون "${trimmed}" مضاف بالفعل لهذا المنتج`);
+      return;
+    }
+
+    setActionError(null);
+    const newEntries: StagedVariant[] = quickSizes.map((size) => ({
+      tempId: `staged-${Date.now()}-${trimmed}-${size}`,
+      color: trimmed,
+      color_hex: quickColorHex,
+      size,
+      stock: Math.max(0, quickStock),
+    }));
+
+    setStagedVariants((prev) => [...prev, ...newEntries]);
+    setQuickColorName('');
+  };
+
+  const handleRemoveStagedColor = (colorName: string) => {
+    const targetKey = normalizeColorKey(colorName);
+    setStagedVariants((prev) =>
+      prev.filter((sv) => normalizeColorKey(sv.color) !== targetKey)
+    );
+    // Clear any draft image assignments to the removed staged color
+    setDraftImages((prev) =>
+      prev.map((img) =>
+        normalizeColorKey(img.color) === targetKey ? { ...img, color: null } : img
+      )
+    );
+  };
+
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`هل أنت متأكد من حذف المنتج "${name}" وكل متغيراته ومخزونه؟`)) return;
+    if (!confirm(`هل أنت متأكد من حذف المنتج "${name}" وكل متغيراته وصوره؟`)) return;
     try {
       await deleteProduct(id);
       setProducts((prev) => prev.filter((p) => p.id !== id));
@@ -78,7 +217,7 @@ export function AdminProductsPage() {
 
   const handleToggleAvailability = async (product: Product) => {
     try {
-      const updated = await upsertProduct({
+      await upsertProduct({
         ...product,
         is_available: !product.is_available,
       });
@@ -90,6 +229,119 @@ export function AdminProductsPage() {
     }
   };
 
+  // ── Image Manager Handlers ─────────────────────────────────────────────────
+  const handleFileUpload = async (filesInput: FileList | File[]) => {
+    const files = Array.from(filesInput);
+    if (files.length === 0 || !editingProduct) return;
+
+    setUploadingImage(true);
+    setUploadError(null);
+
+    const newDrafts: ProductImageDraft[] = [];
+    const newUploads: Array<{ image_url: string; storage_path: string }> = [];
+    const errors: string[] = [];
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      setUploadStatusText(`جاري رفع ${i + 1} من ${files.length}...`);
+      try {
+        const { image_url, storage_path } = await uploadProductImageWithMeta(file);
+        newDrafts.push({
+          clientKey: `upload-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
+          image_url,
+          storage_path: storage_path || null,
+          color: null,
+          sort_order: 0,
+          is_main: false,
+        });
+        if (storage_path) {
+          newUploads.push({ image_url, storage_path });
+        }
+      } catch (err: unknown) {
+        errors.push(err instanceof Error ? err.message : `فشل رفع "${file.name}"`);
+      }
+    }
+
+    if (newDrafts.length > 0) {
+      setDraftImages((prev) => {
+        const synced = syncDraftOrdering([...prev, ...newDrafts], explicitMainKey);
+        setExplicitMainKey(synced.explicitMainKey);
+        return synced.drafts;
+      });
+      setSessionUploadedImages((prev) => [...prev, ...newUploads]);
+    }
+
+    if (errors.length > 0) {
+      setUploadError(errors.join(' | '));
+    }
+
+    setUploadingImage(false);
+    setUploadStatusText('');
+  };
+
+  const handleAddImageUrl = (url: string) => {
+    const newDraft: ProductImageDraft = {
+      clientKey: `url-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      image_url: url,
+      storage_path: null,
+      color: null,
+      sort_order: 0,
+      is_main: false,
+    };
+
+    setDraftImages((prev) => {
+      const synced = syncDraftOrdering([...prev, newDraft], explicitMainKey);
+      setExplicitMainKey(synced.explicitMainKey);
+      return synced.drafts;
+    });
+  };
+
+  const handleChangeImageColor = (index: number, color: string | null) => {
+    setDraftImages((prev) =>
+      prev.map((img, i) => (i === index ? { ...img, color } : img))
+    );
+  };
+
+  const handleMoveImage = (fromIndex: number, toIndex: number) => {
+    const synced = reorderDraftImages(draftImages, fromIndex, toIndex, explicitMainKey);
+    setDraftImages(synced.drafts);
+    setExplicitMainKey(synced.explicitMainKey);
+  };
+
+  const handleSetMainImage = (index: number) => {
+    const synced = setMainDraftImage(draftImages, index);
+    setDraftImages(synced.drafts);
+    setExplicitMainKey(synced.explicitMainKey);
+  };
+
+  const handleRemoveImage = (index: number) => {
+    const target = draftImages[index];
+    if (!target) return;
+
+    const remaining = draftImages.filter((_, i) => i !== index);
+    const nextExplicit = target.clientKey === explicitMainKey ? null : explicitMainKey;
+    const synced = syncDraftOrdering(remaining, nextExplicit);
+    setDraftImages(synced.drafts);
+    setExplicitMainKey(synced.explicitMainKey);
+
+    if (target.id) {
+      // Existing DB image: defer storage deletion until Save succeeds
+      setPendingDeletedImages((prev) => [
+        ...prev,
+        { image_url: target.image_url, storage_path: target.storage_path },
+      ]);
+    } else if (target.storage_path) {
+      // Uploaded during this unsaved session: delete immediately if unused
+      setSessionUploadedImages((prev) =>
+        prev.filter((u) => u.storage_path !== target.storage_path)
+      );
+      void safelyDeleteUnreferencedStorageObjects([
+        { image_url: target.image_url, storage_path: target.storage_path },
+      ]);
+    }
+  };
+
+  // ── Save Product + Variants + Ordered Color Images ─────────────────────────
   const handleSaveProduct = async () => {
     if (!editingProduct) return;
     if (!editingProduct.name?.trim()) {
@@ -105,53 +357,86 @@ export function AdminProductsPage() {
     setActionError(null);
 
     try {
-      const saved = await upsertProduct(editingProduct);
+      const orderedUrls = draftImages.map((img) => img.image_url);
+
+      // 1. Save base product
+      const savedProduct = await upsertProduct({
+        ...editingProduct,
+        images: orderedUrls,
+      });
+
+      // Ensure retries update the same product rather than creating duplicates
+      setEditingProduct((prev) => (prev ? { ...prev, id: savedProduct.id } : prev));
+
+      // 2. Save any newly added product variants (colors/sizes)
+      const createdVariants: ProductVariant[] = [];
+      const remainingStaged = [...stagedVariants];
+      for (const sv of stagedVariants) {
+        const created = await upsertVariant({
+          product_id: savedProduct.id,
+          color: sv.color,
+          color_hex: sv.color_hex,
+          size: sv.size,
+          stock: sv.stock,
+          price_adjustment: 0,
+        });
+        createdVariants.push(created);
+        const idx = remainingStaged.findIndex((r) => r.tempId === sv.tempId);
+        if (idx >= 0) remainingStaged.splice(idx, 1);
+      }
+      if (createdVariants.length > 0) {
+        setStagedVariants(remainingStaged);
+        setEditingProduct((prev) =>
+          prev
+            ? { ...prev, variants: [...(prev.variants || []), ...createdVariants] }
+            : prev
+        );
+      }
+
+      // 3. Atomically save product_images (sort_order, color assignments, is_main)
+      const savedImages = await saveProductImages(
+        savedProduct.id,
+        draftImages.map((img) => ({
+          id: img.id,
+          image_url: img.image_url,
+          storage_path: img.storage_path,
+          color: img.color,
+          is_main: img.is_main,
+        }))
+      );
+
+      // 4. Clean up deleted storage objects safely (only if no other product uses them)
+      if (pendingDeletedImages.length > 0) {
+        void safelyDeleteUnreferencedStorageObjects(pendingDeletedImages);
+      }
+
+      // Clear session trackers so closing modal won't remove saved uploads
+      setSessionUploadedImages([]);
+      setPendingDeletedImages([]);
+      setStagedVariants([]);
+
+      const finalProduct: Product = {
+        ...savedProduct,
+        images: orderedUrls,
+        product_images: savedImages,
+        variants: [...(editingProduct.variants || []), ...createdVariants],
+      };
+
       setProducts((prev) => {
-        const index = prev.findIndex((p) => p.id === saved.id);
+        const index = prev.findIndex((p) => p.id === finalProduct.id);
         if (index >= 0) {
           const updated = [...prev];
-          updated[index] = { ...updated[index], ...saved };
+          updated[index] = finalProduct;
           return updated;
         }
-        return [saved, ...prev];
+        return [finalProduct, ...prev];
       });
+
       setModalOpen(false);
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'فشل حفظ المنتج');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleAddImageUrl = () => {
-    if (!newImageUrl.trim() || !editingProduct) return;
-    setEditingProduct((prev) =>
-      prev ? { ...prev, images: [...(prev.images || []), newImageUrl.trim()] } : prev
-    );
-    setNewImageUrl('');
-  };
-
-  const handleRemoveImage = (index: number) => {
-    if (!editingProduct) return;
-    setEditingProduct((prev) =>
-      prev ? { ...prev, images: (prev.images || []).filter((_, i) => i !== index) } : prev
-    );
-  };
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !editingProduct) return;
-
-    setUploadingImage(true);
-    try {
-      const url = await uploadProductImage(file);
-      setEditingProduct((prev) =>
-        prev ? { ...prev, images: [...(prev.images || []), url] } : prev
-      );
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'فشل رفع الصورة إلى Supabase Storage');
-    } finally {
-      setUploadingImage(false);
     }
   };
 
@@ -162,7 +447,7 @@ export function AdminProductsPage() {
         <div>
           <h1 className="text-2xl font-black text-white font-arabic">إدارة المنتجات</h1>
           <p className="text-gray-400 text-xs font-arabic mt-1">
-            إضافة وتعديل ملابس العلامة، الأسعار، الصور والحالة
+            إضافة وتعديل ملابس العلامة، الأسعار، الألوان، صور كل لون وترتيب المعرض
           </p>
         </div>
 
@@ -200,9 +485,9 @@ export function AdminProductsPage() {
             <table className="w-full text-right">
               <thead className="bg-[#111111] border-b border-[#262626]">
                 <tr>
-                  <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">المنتج والصورة</th>
+                  <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">المنتج والصورة الرئيسية</th>
                   <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">السعر الأساسي</th>
-                  <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">المتغيرات</th>
+                  <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">الألوان والصور</th>
                   <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">إجمالي المخزون</th>
                   <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">الحالة</th>
                   <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic text-center">إجراءات</th>
@@ -211,17 +496,25 @@ export function AdminProductsPage() {
               <tbody className="divide-y divide-[#262626]">
                 {products.map((product) => {
                   const totalStock = (product.variants || []).reduce((acc, v) => acc + v.stock, 0);
-                  const firstImg = product.images?.[0] || 'https://via.placeholder.com/100';
+                  const mainImg = getMainProductImage(product);
+                  const colorCount = getConfiguredProductColors(product).length;
+                  const imgCount = product.product_images?.length || product.images?.length || 0;
 
                   return (
                     <tr key={product.id} className="hover:bg-[#141414] transition-colors">
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         <div className="flex items-center gap-3">
-                          <img
-                            src={firstImg}
-                            alt={product.name}
-                            className="w-12 h-14 object-cover bg-[#111111] border border-[#262626] flex-shrink-0"
-                          />
+                          {mainImg ? (
+                            <img
+                              src={mainImg}
+                              alt={product.name}
+                              className="w-12 h-14 object-cover bg-[#111111] border border-[#262626] flex-shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-14 bg-[#111111] border border-[#262626] flex items-center justify-center text-gray-600 flex-shrink-0">
+                              <ImageIcon size={16} />
+                            </div>
+                          )}
                           <div>
                             <p className="text-sm font-bold text-white font-arabic">{product.name}</p>
                             <p className="text-[11px] text-gray-500 font-arabic line-clamp-1 max-w-xs">
@@ -236,7 +529,8 @@ export function AdminProductsPage() {
                       </td>
 
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs text-gray-400 font-arabic">
-                        {product.variants?.length || 0} متغيرات (مقاس/لون)
+                        <div>{colorCount} ألوان ({product.variants?.length || 0} متغيرات)</div>
+                        <div className="text-[11px] text-gray-500 mt-0.5">{imgCount} صور في المعرض</div>
                       </td>
 
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs font-arabic">
@@ -282,7 +576,7 @@ export function AdminProductsPage() {
                           <button
                             onClick={() => handleOpenEdit(product)}
                             className="p-2 border border-[#333] text-gray-400 hover:text-white hover:border-gray-400 transition-colors"
-                            title="تعديل المنتج"
+                            title="تعديل المنتج والصور"
                           >
                             <Pencil size={14} />
                           </button>
@@ -308,25 +602,40 @@ export function AdminProductsPage() {
       {/* Add / Edit Product Modal */}
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editingProduct?.id ? 'تعديل بيانات المنتج' : 'إضافة منتج جديد لـ TRION'}
-        size="lg"
+        onClose={handleCloseModal}
+        title={editingProduct?.id ? 'تعديل بيانات المنتج والصور' : 'إضافة منتج جديد لـ TRION'}
+        size="xl"
       >
         {editingProduct && (
           <div className="space-y-5" dir="rtl">
             {actionError && (
               <div className="p-3 bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-arabic flex items-center gap-2">
-                <AlertCircle size={15} />
+                <AlertCircle size={15} className="flex-shrink-0" />
                 <span>{actionError}</span>
               </div>
             )}
 
-            <Input
-              label="اسم المنتج *"
-              value={editingProduct.name || ''}
-              onChange={(e) => setEditingProduct((prev) => ({ ...prev, name: e.target.value }))}
-              placeholder="مثال: هودي TRION كلاسيك أسود"
-            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Input
+                label="اسم المنتج *"
+                value={editingProduct.name || ''}
+                onChange={(e) => setEditingProduct((prev) => ({ ...prev, name: e.target.value }))}
+                placeholder="مثال: هودي TRION كلاسيك"
+              />
+
+              <Input
+                label="السعر الأساسي بالدينار الجزائري (DA) *"
+                type="number"
+                value={editingProduct.base_price || 0}
+                onChange={(e) =>
+                  setEditingProduct((prev) => ({
+                    ...prev,
+                    base_price: parseFloat(e.target.value) || 0,
+                  }))
+                }
+                placeholder="3500"
+              />
+            </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-1.5 font-arabic">
@@ -336,79 +645,161 @@ export function AdminProductsPage() {
                 value={editingProduct.description || ''}
                 onChange={(e) => setEditingProduct((prev) => ({ ...prev, description: e.target.value }))}
                 placeholder="تفاصيل القماش، الجودة، القصّة..."
-                rows={3}
+                rows={2}
                 className="input-field resize-none text-xs"
               />
             </div>
 
-            <Input
-              label="السعر الأساسي بالدينار الجزائري (DA) *"
-              type="number"
-              value={editingProduct.base_price || 0}
-              onChange={(e) =>
-                setEditingProduct((prev) => ({
-                  ...prev,
-                  base_price: parseFloat(e.target.value) || 0,
-                }))
-              }
-              placeholder="3500"
-            />
-
-            {/* Product Images Management */}
+            {/* Product Colors Setup */}
             <div className="p-4 bg-[#111111] border border-[#262626] space-y-3">
-              <label className="block text-xs font-bold text-white font-arabic">
-                صور المنتج (معرض الصور)
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-white font-arabic flex items-center gap-2">
+                    <Palette size={15} />
+                    <span>ألوان المنتج المتاحة ({configuredColors.length})</span>
+                  </h3>
+                  <p className="text-[11px] text-gray-500 font-arabic mt-0.5">
+                    الألوان المضافة هنا تظهر تلقائياً في قائمة &quot;تعيين اللون&quot; لكل صورة
+                  </p>
+                </div>
 
-              {/* Existing Images Thumbnails */}
-              <div className="flex flex-wrap gap-2">
-                {(editingProduct.images || []).map((img, i) => (
-                  <div
-                    key={i}
-                    className="relative w-20 h-24 border border-[#333] group overflow-hidden bg-[#0A0A0A]"
-                  >
-                    <img src={img} alt="" className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveImage(i)}
-                      className="absolute top-1 right-1 p-1 bg-red-600/90 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
-                      title="حذف الصورة"
-                    >
-                      <X size={12} />
-                    </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAddColorForm((s) => !s)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-[#1A1A1A] border border-[#333] text-white hover:border-white transition-colors font-arabic"
+                >
+                  <Plus size={13} />
+                  <span>{showAddColorForm ? 'إخفاء الإضافة' : 'إضافة لون'}</span>
+                </button>
+              </div>
+
+              {/* Configured Color Chips */}
+              {configuredColors.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {configuredColors.map((c) => {
+                    const isStagedOnly = stagedVariants.some(
+                      (sv) => normalizeColorKey(sv.color) === normalizeColorKey(c.color)
+                    );
+                    return (
+                      <div
+                        key={c.color}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#1A1A1A] border border-[#333] text-xs font-arabic text-white"
+                      >
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-gray-500 flex-shrink-0"
+                          style={{ backgroundColor: c.color_hex }}
+                        />
+                        <span className="font-semibold">{c.color}</span>
+                        <span className="text-[10px] text-gray-400">
+                          ({c.variantCount} مقاسات)
+                        </span>
+                        {isStagedOnly && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveStagedColor(c.color)}
+                            className="text-gray-500 hover:text-red-400 mr-1"
+                            title="إزالة اللون المضاف قبل الحفظ"
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Quick Add Color Form */}
+              {showAddColorForm && (
+                <div className="p-3 bg-[#161616] border border-[#2B2B2B] space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-[11px] text-gray-400 block mb-1 font-arabic">
+                        اسم اللون *
+                      </label>
+                      <input
+                        type="text"
+                        value={quickColorName}
+                        onChange={(e) => setQuickColorName(e.target.value)}
+                        placeholder="مثال: أسود، رمادي، أبيض"
+                        className="w-full bg-[#111111] border border-[#333] text-white text-xs px-3 py-2 font-arabic focus:outline-none focus:border-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] text-gray-400 block mb-1 font-arabic">
+                        درجة اللون (HEX)
+                      </label>
+                      <div className="flex items-center gap-2 bg-[#111111] border border-[#333] px-2 py-1.5">
+                        <input
+                          type="color"
+                          value={quickColorHex}
+                          onChange={(e) => setQuickColorHex(e.target.value)}
+                          className="w-6 h-5 border-0 bg-transparent cursor-pointer"
+                        />
+                        <span className="text-xs font-mono text-gray-300">{quickColorHex}</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] text-gray-400 block mb-1 font-arabic">
+                        المخزون الافتراضي لكل مقاس
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={quickStock}
+                        onChange={(e) => setQuickStock(parseInt(e.target.value, 10) || 0)}
+                        className="w-full bg-[#111111] border border-[#333] text-white text-xs px-3 py-2 font-mono focus:outline-none focus:border-white"
+                      />
+                    </div>
                   </div>
-                ))}
-              </div>
 
-              {/* Add by URL */}
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  value={newImageUrl}
-                  onChange={(e) => setNewImageUrl(e.target.value)}
-                  placeholder="أدخل رابط صورة مباشر (URL)..."
-                  className="flex-1 bg-[#1A1A1A] border border-[#333] text-white text-xs px-3 py-2 focus:outline-none focus:border-white font-mono"
-                />
-                <Button type="button" variant="secondary" size="sm" onClick={handleAddImageUrl}>
-                  إضافة رابط
-                </Button>
-              </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-gray-400 font-arabic ml-1">المقاسات:</span>
+                      {SIZES.map((sz) => {
+                        const checked = quickSizes.includes(sz);
+                        return (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => handleToggleQuickSize(sz)}
+                            className={`px-2 py-1 text-[11px] font-mono border transition-colors ${
+                              checked
+                                ? 'bg-white text-black border-white font-bold'
+                                : 'bg-[#111111] text-gray-400 border-[#333] hover:border-gray-500'
+                            }`}
+                          >
+                            {sz}
+                          </button>
+                        );
+                      })}
+                    </div>
 
-              {/* Upload to Supabase Storage */}
-              <div className="pt-2 border-t border-[#222]">
-                <label className="cursor-pointer inline-flex items-center gap-2 text-xs text-gray-400 hover:text-white font-arabic transition-colors">
-                  <ImageIcon size={15} />
-                  <span>{uploadingImage ? 'جاري رفع الملف...' : 'أو رفع صورة من جهازك (Supabase Storage)'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileUpload}
-                    disabled={uploadingImage}
-                    className="hidden"
-                  />
-                </label>
-              </div>
+                    <Button type="button" size="sm" variant="secondary" onClick={handleAddQuickColor}>
+                      <Plus size={14} />
+                      <span className="font-arabic">إضافة اللون للقائمة</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
+
+            {/* Product Images Color & Order Manager */}
+            <ProductImageManager
+              images={draftImages}
+              configuredColors={configuredColors}
+              uploading={uploadingImage}
+              uploadStatusText={uploadStatusText}
+              uploadError={uploadError}
+              onUploadFiles={handleFileUpload}
+              onAddUrl={handleAddImageUrl}
+              onChangeColor={handleChangeImageColor}
+              onMoveImage={handleMoveImage}
+              onSetMain={handleSetMainImage}
+              onRemoveImage={handleRemoveImage}
+            />
 
             {/* Availability Checkbox */}
             <div className="flex items-center gap-3 p-3 bg-[#111111] border border-[#262626]">
@@ -427,11 +818,18 @@ export function AdminProductsPage() {
             </div>
 
             {/* Actions */}
+            {actionError && (
+              <div className="p-3 bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-arabic flex items-center gap-2">
+                <AlertCircle size={15} className="flex-shrink-0" />
+                <span>{actionError}</span>
+              </div>
+            )}
+
             <div className="flex justify-end gap-3 pt-3 border-t border-[#262626]">
-              <Button variant="secondary" onClick={() => setModalOpen(false)} size="sm">
+              <Button variant="secondary" onClick={handleCloseModal} disabled={saving || uploadingImage} size="sm">
                 إلغاء
               </Button>
-              <Button onClick={handleSaveProduct} loading={saving} size="sm">
+              <Button onClick={handleSaveProduct} loading={saving} disabled={uploadingImage} size="sm">
                 {editingProduct.id ? 'حفظ التعديلات' : 'إضافة المنتج'}
               </Button>
             </div>

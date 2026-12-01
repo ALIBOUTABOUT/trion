@@ -52,11 +52,17 @@ export function CartDrawer() {
           ) : (
             cart.items.map((item) => (
               <div key={item.variant_id} className="flex gap-3 p-3 bg-[#111111] border border-[#262626]">
-                <img
-                  src={item.product_image}
-                  alt={item.product_name}
-                  className="w-20 h-20 object-cover flex-shrink-0"
-                />
+                {item.product_image ? (
+                  <img
+                    src={item.product_image}
+                    alt={item.product_name}
+                    className="w-20 h-20 object-cover flex-shrink-0"
+                  />
+                ) : (
+                  <div className="w-20 h-20 bg-[#1A1A1A] border border-[#262626] flex items-center justify-center text-gray-600 flex-shrink-0">
+                    <ShoppingBag size={20} />
+                  </div>
+                )}
                 <div className="flex-1 min-w-0">
                   <p className="text-white text-sm font-semibold font-arabic truncate">{item.product_name}</p>
                   <p className="text-gray-400 text-xs font-arabic mt-0.5">

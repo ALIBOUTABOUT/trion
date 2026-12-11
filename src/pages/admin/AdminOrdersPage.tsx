@@ -435,12 +435,16 @@ export function AdminOrdersPage() {
                     <span className="text-emerald-400 font-medium">الدفع عند الاستلام (COD)</span>
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <span className="text-gray-500 block">العنوان المفصل:</span>
-                    <p className="text-gray-200 mt-0.5 bg-[#161616] p-2 border border-[#222]">
-                      {selectedOrder.customer?.address}
-                    </p>
-                  </div>
+                  {selectedOrder.customer?.address &&
+                    selectedOrder.customer.address.trim() !==
+                      `${selectedOrder.customer.wilaya || ''} - ${selectedOrder.customer.commune || ''}`.trim() && (
+                      <div className="sm:col-span-2">
+                        <span className="text-gray-500 block">العنوان المفصل:</span>
+                        <p className="text-gray-200 mt-0.5 bg-[#161616] p-2 border border-[#222]">
+                          {selectedOrder.customer.address}
+                        </p>
+                      </div>
+                    )}
 
                   {selectedOrder.notes && (
                     <div className="sm:col-span-2">

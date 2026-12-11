@@ -76,13 +76,11 @@ function validateOrderPayload(customer, items) {
   const phone = customer.phone?.trim() || '';
   const wilaya = customer.wilaya?.trim() || '';
   const commune = customer.commune?.trim() || '';
-  const address = customer.address?.trim() || '';
 
   if (fullName.length < 2) throw new Error('الاسم واللقب مطلوب');
   if (!validateAlgerianPhone(phone)) throw new Error('رقم الهاتف غير صالح');
   if (wilaya.length < 2) throw new Error('الولاية مطلوبة');
   if (commune.length < 2) throw new Error('البلدية مطلوبة');
-  if (address.length < 4) throw new Error('العنوان بالتفصيل مطلوب');
 
   for (const item of items) {
     if (!item.variant_id) throw new Error('معرف المنتج غير صالح');
@@ -100,7 +98,6 @@ test('Scenario 3 & 4: Cart and Variant Validation', () => {
     phone: '0557919224',
     wilaya: '22 - سيدي بلعباس',
     commune: 'تلموني',
-    address: 'حي الشهداء، عمارة 4',
   };
 
   // Rejects empty cart

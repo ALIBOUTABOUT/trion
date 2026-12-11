@@ -120,7 +120,7 @@ export interface CheckoutFormData {
   phone: string;
   wilaya: string;
   commune: string;
-  address: string;
+  address?: string;
   notes?: string;
 }
 

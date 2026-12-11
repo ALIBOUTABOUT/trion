@@ -26,7 +26,6 @@ export function CheckoutPage() {
     phone: '',
     wilaya: '',
     commune: '',
-    address: '',
     notes: '',
   });
   const [errors, setErrors] = useState<FormErrors>({});
@@ -46,9 +45,6 @@ export function CheckoutPage() {
     }
     if (!validateRequired(form.commune)) {
       newErrors.commune = 'يرجى كتابة البلدية';
-    }
-    if (!validateRequired(form.address)) {
-      newErrors.address = 'يرجى كتابة العنوان بالتفصيل';
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -223,20 +219,6 @@ export function CheckoutPage() {
                       error={errors.commune}
                       placeholder="اسم البلدية"
                     />
-                  </div>
-
-                  <div className="w-full">
-                    <label className="block text-sm font-medium text-gray-300 mb-1.5 font-arabic">
-                      العنوان بالتفصيل (الحي، الشارع، رقم المنزل) *
-                    </label>
-                    <textarea
-                      value={form.address}
-                      onChange={(e) => handleChange('address', e.target.value)}
-                      placeholder="حي النصر، عمارة 12، الشقة 4..."
-                      rows={2}
-                      className={`input-field resize-none ${errors.address ? 'border-red-500' : ''}`}
-                    />
-                    {errors.address && <p className="mt-1 text-xs text-red-400 font-arabic">{errors.address}</p>}
                   </div>
 
                   <div className="w-full">

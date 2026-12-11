@@ -202,8 +202,8 @@ BEGIN
     RAISE EXCEPTION 'يرجى إدخال اسم البلدية';
   END IF;
 
-  IF length(v_address) < 4 THEN
-    RAISE EXCEPTION 'يرجى كتابة عنوان التوصيل بالتفصيل';
+  IF length(v_address) = 0 THEN
+    v_address := v_wilaya || ' - ' || v_commune;
   END IF;
 
   -- B. Validate Cart Items

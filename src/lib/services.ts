@@ -118,12 +118,14 @@ export async function submitOrder(params: {
     throw new Error('سلة التسوق فارغة');
   }
 
+  const wilaya = customer.wilaya.trim();
+  const commune = customer.commune.trim();
   const payloadCustomer = {
     full_name: customer.full_name.trim(),
     phone: customer.phone.trim(),
-    wilaya: customer.wilaya.trim(),
-    commune: customer.commune.trim(),
-    address: customer.address.trim(),
+    wilaya,
+    commune,
+    address: customer.address?.trim() || `${wilaya} - ${commune}`,
     notes: customer.notes?.trim() || null,
   };
 

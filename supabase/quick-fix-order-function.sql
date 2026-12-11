@@ -21,7 +21,7 @@ DECLARE
   v_order_id      UUID;
   v_order_number  TEXT;
   
-  v_delivery_fee  NUMERIC(10, 2) := 500.00;
+  v_delivery_fee  NUMERIC(10, 2) := 0.00;
   v_subtotal      NUMERIC(10, 2) := 0.00;
   v_total         NUMERIC(10, 2) := 0.00;
   
@@ -70,18 +70,18 @@ BEGIN
     RAISE EXCEPTION 'سلة التسوق فارغة، يرجى إضافة منتجات قبل الطلب';
   END IF;
 
-  -- C. Fetch Trusted Delivery Fee from Store Settings
+  -- C. Fetch Trusted Delivery Fee from Store Settings (defaults to 0 / product price only)
   BEGIN
-    SELECT COALESCE(NULLIF(value, '')::NUMERIC, 500.00)
+    SELECT COALESCE(NULLIF(value, '')::NUMERIC, 0.00)
     INTO v_delivery_fee
     FROM public.store_settings
     WHERE key = 'delivery_fee';
   EXCEPTION WHEN OTHERS THEN
-    v_delivery_fee := 500.00;
+    v_delivery_fee := 0.00;
   END;
 
   IF v_delivery_fee IS NULL OR v_delivery_fee < 0 THEN
-    v_delivery_fee := 500.00;
+    v_delivery_fee := 0.00;
   END IF;
 
   -- D. Loop 1: Concurrency Lock, Availability & Stock Check, Price Calculation & Deduction

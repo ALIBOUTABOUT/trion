@@ -1,14 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, ShoppingBag, Truck, ShieldCheck, ArrowRight } from 'lucide-react';
 import { useCartContext } from '../context/CartContext';
-import { getStoreSettings, getSettingValue, submitOrder } from '../lib/services';
+import { submitOrder } from '../lib/services';
 import { validateAlgerianPhone, validateRequired, formatPrice } from '../lib/validation';
 import { WILAYAS } from '../lib/constants';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 import { Button } from '../components/ui/Button';
-import type { CheckoutFormData, StoreSettings } from '../types';
+import type { CheckoutFormData } from '../types';
 
 type FormErrors = Partial<Record<keyof CheckoutFormData, string>>;
 
@@ -16,7 +16,6 @@ export function CheckoutPage() {
   const { cart, total, clear } = useCartContext();
   const navigate = useNavigate();
 
-  const [settings, setSettings] = useState<StoreSettings[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [orderConfirmed, setOrderConfirmed] = useState(false);
   const [orderResult, setOrderResult] = useState<{ order_number: string } | null>(null);
@@ -31,13 +30,6 @@ export function CheckoutPage() {
     notes: '',
   });
   const [errors, setErrors] = useState<FormErrors>({});
-
-  useEffect(() => {
-    getStoreSettings().then(setSettings).catch(console.error);
-  }, []);
-
-  const deliveryFee = parseInt(getSettingValue(settings, 'delivery_fee', '500'), 10) || 500;
-  const grandTotal = total + deliveryFee;
 
   const validate = (): boolean => {
     const newErrors: FormErrors = {};
@@ -81,7 +73,7 @@ export function CheckoutPage() {
       const result = await submitOrder({
         customer: form,
         items: cart.items,
-        deliveryFee,
+        deliveryFee: 0,
       });
 
       setOrderResult({ order_number: result.order_number });
@@ -337,18 +329,10 @@ export function CheckoutPage() {
                 </div>
 
                 {/* Pricing Breakdown */}
-                <div className="border-t border-[#262626] pt-4 space-y-3 font-arabic text-sm">
-                  <div className="flex justify-between text-gray-300">
-                    <span>المجموع الفرعي:</span>
-                    <span className="font-semibold text-white">{formatPrice(total)}</span>
-                  </div>
-                  <div className="flex justify-between text-gray-300">
-                    <span>رسوم التوصيل لجميع الولايات:</span>
-                    <span className="font-semibold text-white">{formatPrice(deliveryFee)}</span>
-                  </div>
-                  <div className="flex justify-between text-base font-bold text-white border-t border-[#262626] pt-3">
+                <div className="border-t border-[#262626] pt-4 font-arabic text-sm">
+                  <div className="flex justify-between text-base font-bold text-white">
                     <span>المجموع النهائي:</span>
-                    <span className="text-lg">{formatPrice(grandTotal)}</span>
+                    <span className="text-lg">{formatPrice(total)}</span>
                   </div>
                 </div>
 

@@ -492,15 +492,19 @@ export function AdminOrdersPage() {
               {/* Financial Summary */}
               <div className="bg-[#111111] border border-[#262626] p-5">
                 <div className="space-y-2 text-xs font-arabic">
-                  <div className="flex justify-between text-gray-400">
-                    <span>المجموع الفرعي:</span>
-                    <span className="text-white">{formatPrice(selectedOrder.subtotal)}</span>
-                  </div>
-                  <div className="flex justify-between text-gray-400">
-                    <span>رسوم الشحن والتوصيل:</span>
-                    <span className="text-white">{formatPrice(selectedOrder.delivery_fee)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm font-bold text-white pt-2 border-t border-[#262626]">
+                  {selectedOrder.delivery_fee > 0 && (
+                    <>
+                      <div className="flex justify-between text-gray-400">
+                        <span>المجموع الفرعي:</span>
+                        <span className="text-white">{formatPrice(selectedOrder.subtotal)}</span>
+                      </div>
+                      <div className="flex justify-between text-gray-400">
+                        <span>رسوم الشحن والتوصيل:</span>
+                        <span className="text-white">{formatPrice(selectedOrder.delivery_fee)}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className={`flex justify-between text-sm font-bold text-white ${selectedOrder.delivery_fee > 0 ? 'pt-2 border-t border-[#262626]' : ''}`}>
                     <span>المجموع الإجمالي الواجب تحصيله:</span>
                     <span className="text-base text-emerald-400">{formatPrice(selectedOrder.total)}</span>
                   </div>

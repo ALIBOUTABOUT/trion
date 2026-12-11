@@ -22,11 +22,10 @@ export function ReturnPolicyPage() {
           <section className="bg-[#141414] border border-[#222] p-6">
             <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
               <Truck size={18} className="text-gray-400" />
-              1. مدة ورسوم التوصيل
+              1. مدة التوصيل
             </h2>
             <div className="space-y-2 text-gray-400">
               <p>• نوصل إلى جميع الولايات الـ 58 في الجزائر.</p>
-              <p>• رسوم التوصيل الوطنية ثابتة ومعلنة في صفحة إتمام الطلب (500 دج).</p>
               <p>• مدة التوصيل المعتادة: من يومين إلى 5 أيام عمل بحسب الولاية وبعد تأكيد الطلب هاتفياً.</p>
             </div>
           </section>

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getDiscountInfo } from '../src/lib/validation.ts';
 
 // ── 1. Phone & Validation Logic ──────────────────────────────────────────
 function validateAlgerianPhone(phone) {
@@ -177,4 +178,22 @@ test('Scenario 8: Stock Restoration State Machine', () => {
   // Transition: un-cancelling back to confirmed
   simulateStatusChange('cancelled', 'confirmed');
   assert.equal(stock, 7, 'Un-cancelling safely re-deducts stock to 7');
+});
+
+// ── 6. Product Solde / Compare-at Price Calculation ───────────────────────
+test('Product Solde (Old Price Strikethrough) Logic', () => {
+  const withSolde = getDiscountInfo(2800, 3000);
+  assert.equal(withSolde.hasDiscount, true);
+  assert.equal(withSolde.oldPrice, 3000);
+  assert.equal(withSolde.percentage, 7);
+
+  const withoutSoldeNull = getDiscountInfo(2800, null);
+  assert.equal(withoutSoldeNull.hasDiscount, false);
+  assert.equal(withoutSoldeNull.oldPrice, null);
+
+  const invalidEqualPrice = getDiscountInfo(2800, 2800);
+  assert.equal(invalidEqualPrice.hasDiscount, false);
+
+  const invalidLowerPrice = getDiscountInfo(2800, 2500);
+  assert.equal(invalidLowerPrice.hasDiscount, false);
 });

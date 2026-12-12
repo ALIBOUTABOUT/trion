@@ -34,6 +34,7 @@ export interface Product {
   name: string;
   description: string;
   base_price: number;
+  old_price?: number | null;
   images: string[];
   is_available: boolean;
   created_at: string;

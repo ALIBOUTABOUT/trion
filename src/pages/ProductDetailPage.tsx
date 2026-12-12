@@ -16,7 +16,7 @@ import {
   normalizeProductImages,
 } from '../lib/product-images';
 import { useCartContext } from '../context/CartContext';
-import { formatPrice } from '../lib/validation';
+import { formatPrice, getDiscountInfo } from '../lib/validation';
 import { Button } from '../components/ui/Button';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import type { Product, ProductVariant } from '../types';
@@ -116,7 +116,13 @@ export function ProductDetailPage() {
 
   const inStock = selectedVariant ? selectedVariant.stock > 0 : false;
   const maxQty = selectedVariant?.stock ?? 1;
-  const finalPrice = product.base_price + (selectedVariant?.price_adjustment ?? 0);
+  const priceAdj = selectedVariant?.price_adjustment ?? 0;
+  const finalPrice = product.base_price + priceAdj;
+  const adjustedOldPrice =
+    typeof product.old_price === 'number' && product.old_price > 0
+      ? product.old_price + priceAdj
+      : null;
+  const discount = getDiscountInfo(finalPrice, adjustedOldPrice);
 
   // Synchronized color-specific or fallback gallery in saved display order
   const {
@@ -266,7 +272,19 @@ export function ProductDetailPage() {
           {/* Product Info */}
           <div>
             <h1 className="text-2xl md:text-3xl font-black text-white font-arabic mb-2">{product.name}</h1>
-            <p className="text-2xl font-bold text-white font-arabic mb-6">{formatPrice(finalPrice)}</p>
+            <div className="flex flex-wrap items-center gap-3 mb-6">
+              <p className="text-2xl font-bold text-white font-arabic">{formatPrice(finalPrice)}</p>
+              {discount.hasDiscount && discount.oldPrice !== null && (
+                <>
+                  <span className="text-lg text-gray-500 line-through font-arabic">
+                    {formatPrice(discount.oldPrice)}
+                  </span>
+                  <span className="bg-red-600/90 text-white text-xs font-bold px-2.5 py-0.5 font-arabic">
+                    صولد -{discount.percentage}%
+                  </span>
+                </>
+              )}
+            </div>
 
             {/* Description */}
             <p className="text-gray-400 leading-relaxed font-arabic text-sm mb-8">{product.description}</p>

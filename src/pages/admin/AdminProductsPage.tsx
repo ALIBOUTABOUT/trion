@@ -31,7 +31,7 @@ import {
   type ProductImageDraft,
 } from '../../lib/product-images';
 import { SIZES } from '../../lib/constants';
-import { formatPrice } from '../../lib/validation';
+import { formatPrice, getDiscountInfo } from '../../lib/validation';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
@@ -112,6 +112,7 @@ export function AdminProductsPage() {
       name: '',
       description: '',
       base_price: 2500,
+      old_price: null,
       images: [],
       variants: [],
       is_available: true,
@@ -352,6 +353,14 @@ export function AdminProductsPage() {
       setActionError('يرجى تحديد سعر صالح للمنتج');
       return;
     }
+    if (
+      typeof editingProduct.old_price === 'number' &&
+      editingProduct.old_price > 0 &&
+      editingProduct.old_price <= editingProduct.base_price
+    ) {
+      setActionError('السعر القديم قبل الصولد يجب أن يكون أكبر من سعر البيع الحالي (أو اتركه فارغاً لإلغاء الصولد)');
+      return;
+    }
 
     setSaving(true);
     setActionError(null);
@@ -486,7 +495,7 @@ export function AdminProductsPage() {
               <thead className="bg-[#111111] border-b border-[#262626]">
                 <tr>
                   <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">المنتج والصورة الرئيسية</th>
-                  <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">السعر الأساسي</th>
+                  <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">السعر / الصولد</th>
                   <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">الألوان والصور</th>
                   <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">إجمالي المخزون</th>
                   <th className="px-4 py-3.5 text-xs font-bold text-gray-400 font-arabic">الحالة</th>
@@ -499,6 +508,7 @@ export function AdminProductsPage() {
                   const mainImg = getMainProductImage(product);
                   const colorCount = getConfiguredProductColors(product).length;
                   const imgCount = product.product_images?.length || product.images?.length || 0;
+                  const discount = getDiscountInfo(product.base_price, product.old_price);
 
                   return (
                     <tr key={product.id} className="hover:bg-[#141414] transition-colors">
@@ -525,7 +535,17 @@ export function AdminProductsPage() {
                       </td>
 
                       <td className="px-4 py-3.5 whitespace-nowrap text-sm font-bold text-white font-arabic">
-                        {formatPrice(product.base_price)}
+                        <div>{formatPrice(product.base_price)}</div>
+                        {discount.hasDiscount && discount.oldPrice !== null && (
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className="text-[11px] text-gray-500 line-through font-normal">
+                              {formatPrice(discount.oldPrice)}
+                            </span>
+                            <span className="text-[10px] bg-red-600/20 text-red-400 border border-red-500/30 px-1.5 py-0.2">
+                              صولد -{discount.percentage}%
+                            </span>
+                          </div>
+                        )}
                       </td>
 
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs text-gray-400 font-arabic">
@@ -615,16 +635,16 @@ export function AdminProductsPage() {
               </div>
             )}
 
+            <Input
+              label="اسم المنتج *"
+              value={editingProduct.name || ''}
+              onChange={(e) => setEditingProduct((prev) => ({ ...prev, name: e.target.value }))}
+              placeholder="مثال: هودي TRION كلاسيك"
+            />
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Input
-                label="اسم المنتج *"
-                value={editingProduct.name || ''}
-                onChange={(e) => setEditingProduct((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder="مثال: هودي TRION كلاسيك"
-              />
-
-              <Input
-                label="السعر الأساسي بالدينار الجزائري (DA) *"
+                label="السعر الحالي / سعر البيع (DA) *"
                 type="number"
                 value={editingProduct.base_price || 0}
                 onChange={(e) =>
@@ -633,9 +653,65 @@ export function AdminProductsPage() {
                     base_price: parseFloat(e.target.value) || 0,
                   }))
                 }
-                placeholder="3500"
+                placeholder="2800"
+                hint="هذا هو السعر النهائي الذي سيشتري به الزبون"
               />
+
+              <div>
+                <Input
+                  label="السعر القديم قبل الصولد (DA - اختياري)"
+                  type="number"
+                  value={editingProduct.old_price ?? ''}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    setEditingProduct((prev) => ({
+                      ...prev,
+                      old_price: Number.isFinite(val) && val > 0 ? val : null,
+                    }));
+                  }}
+                  placeholder="مثال: 3000 (اتركه فارغاً بدون صولد)"
+                  hint="يُعرض مشطوباً بجانب السعر الحالي عند تفعيل الصولد"
+                />
+              </div>
             </div>
+
+            {/* Live Solde Preview */}
+            {(() => {
+              const current = editingProduct.base_price || 0;
+              const old = editingProduct.old_price ?? null;
+              const info = getDiscountInfo(current, old);
+
+              if (old && old > 0 && old <= current) {
+                return (
+                  <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-arabic">
+                    ملاحظة: السعر القديم ({formatPrice(old)}) يجب أن يكون أكبر من سعر البيع الحالي ({formatPrice(current)}) حتى يظهر الصولد.
+                  </div>
+                );
+              }
+
+              if (info.hasDiscount && info.oldPrice !== null) {
+                return (
+                  <div className="p-3 bg-[#111111] border border-red-500/30 flex flex-wrap items-center justify-between gap-2 text-xs font-arabic">
+                    <div className="flex items-center gap-2.5">
+                      <span className="bg-red-600 text-white font-bold px-2 py-0.5 text-[11px]">
+                        صولد -{info.percentage}%
+                      </span>
+                      <span className="text-gray-400">سيظهر للزبائن:</span>
+                      <span className="text-gray-500 line-through">{formatPrice(info.oldPrice)}</span>
+                      <span className="text-white font-bold text-sm">{formatPrice(current)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditingProduct((prev) => ({ ...prev, old_price: null }))}
+                      className="text-gray-400 hover:text-red-400 underline text-[11px]"
+                    >
+                      إلغاء الصولد
+                    </button>
+                  </div>
+                );
+              }
+              return null;
+            })()}
 
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-1.5 font-arabic">

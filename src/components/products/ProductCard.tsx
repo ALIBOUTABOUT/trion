@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Zap, Image as ImageIcon } from 'lucide-react';
 import type { Product } from '../../types';
-import { formatPrice } from '../../lib/validation';
+import { formatPrice, getDiscountInfo } from '../../lib/validation';
 import { getMainProductImage } from '../../lib/product-images';
 
 interface ProductCardProps {
@@ -17,6 +17,7 @@ export function ProductCard({ product }: ProductCardProps) {
     : [];
   const hasStock = product.variants?.some((v) => v.stock > 0) ?? false;
   const mainImage = getMainProductImage(product);
+  const discount = getDiscountInfo(product.base_price, product.old_price);
 
   return (
     <div className="group bg-[#1A1A1A] border border-[#262626] hover:border-[#404040] transition-all duration-300">
@@ -35,6 +36,11 @@ export function ProductCard({ product }: ProductCardProps) {
             <ImageIcon size={32} />
             <span className="text-[11px] font-arabic mt-2 text-gray-500">لا توجد صورة</span>
           </div>
+        )}
+        {discount.hasDiscount && hasStock && (
+          <span className="absolute top-2.5 left-2.5 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 font-arabic">
+            صولد -{discount.percentage}%
+          </span>
         )}
         {!hasStock && (
           <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
@@ -65,12 +71,21 @@ export function ProductCard({ product }: ProductCardProps) {
           </div>
         )}
 
-        <div className="flex items-center justify-between mt-3">
-          <span className="text-white font-bold font-arabic text-sm">{formatPrice(product.base_price)}</span>
+        <div className="flex items-center justify-between gap-2 mt-3">
+          <div className="flex flex-wrap items-baseline gap-1.5">
+            <span className="text-white font-bold font-arabic text-sm">
+              {formatPrice(product.base_price)}
+            </span>
+            {discount.hasDiscount && discount.oldPrice !== null && (
+              <span className="text-gray-500 line-through font-arabic text-xs">
+                {formatPrice(discount.oldPrice)}
+              </span>
+            )}
+          </div>
           {hasStock && (
             <Link
               to={`/products/${product.id}`}
-              className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors"
+              className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors flex-shrink-0"
             >
               <Zap size={14} />
               <span className="font-arabic">اشتر الآن</span>

@@ -234,6 +234,11 @@ export async function getAllProductsAdmin(): Promise<Product[]> {
 }
 
 export async function upsertProduct(product: Partial<Product>): Promise<Product> {
+  const normalizedOldPrice =
+    typeof product.old_price === 'number' && product.old_price > 0
+      ? product.old_price
+      : null;
+
   if (!isSupabaseConfigured()) {
     const now = new Date().toISOString();
     return {
@@ -241,6 +246,7 @@ export async function upsertProduct(product: Partial<Product>): Promise<Product>
       name: product.name || '',
       description: product.description || '',
       base_price: product.base_price || 0,
+      old_price: normalizedOldPrice,
       images: product.images || [],
       is_available: product.is_available ?? true,
       created_at: product.created_at || now,
@@ -252,6 +258,7 @@ export async function upsertProduct(product: Partial<Product>): Promise<Product>
     name: product.name?.trim(),
     description: product.description ?? '',
     base_price: product.base_price,
+    old_price: normalizedOldPrice,
     images: product.images ?? [],
     is_available: product.is_available ?? true,
     updated_at: new Date().toISOString(),
@@ -266,7 +273,27 @@ export async function upsertProduct(product: Partial<Product>): Promise<Product>
     .upsert(payload)
     .select()
     .single();
-  if (error) throw error;
+
+  if (error) {
+    // Graceful handling if migration-product-old-price.sql has not been executed yet
+    if (error.message?.includes('old_price') || error.code === 'PGRST204') {
+      if (normalizedOldPrice !== null) {
+        throw new Error(
+          'لم يتم إضافة عمود السعر القديم (old_price) في Supabase بعد. يرجى تشغيل ملف migration-product-old-price.sql في SQL Editor أولاً.'
+        );
+      }
+      const { old_price: _omitted, ...fallbackPayload } = payload;
+      const retry = await supabase
+        .from('products')
+        .upsert(fallbackPayload)
+        .select()
+        .single();
+      if (retry.error) throw retry.error;
+      return retry.data as Product;
+    }
+    throw error;
+  }
+
   return data as Product;
 }
 
